@@ -9,14 +9,17 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.admin.TopicDescription;
+import org.apache.kafka.common.Node;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Read-only HTTP view backed by an independent Kafka consumer group. */
 public final class DashboardServer {
@@ -44,18 +47,16 @@ public final class DashboardServer {
     }
 
     private static void consume(DashboardState state) {
-        ObjectMapper mapper = Json.mapper();
+        var parseMovie = Json.reader(MovieEvent.class);
+        var parseDerived = Json.reader(DerivedEvent.class);
         try (var consumer = br.ufes.moviemonitor.config.KafkaSupport.consumer("movie-dashboard")) {
+            Map<String, Consumer<String>> handlers = Map.of(
+                    Config.MOVIE_TOPIC, value -> state.acceptMovie(parseMovie.apply(value)),
+                    Config.DERIVED_TOPIC, value -> state.acceptDerived(parseDerived.apply(value)));
             consumer.subscribe(List.of(Config.MOVIE_TOPIC, Config.DERIVED_TOPIC));
             System.out.println("Dashboard consumer subscribed to " + Config.MOVIE_TOPIC + " and " + Config.DERIVED_TOPIC);
-            while (!Thread.currentThread().isInterrupted()) {
-                var records = consumer.poll(Duration.ofMillis(500));
-                for (ConsumerRecord<String, String> record : records) {
-                    if (record.topic().equals(Config.MOVIE_TOPIC)) state.acceptMovie(mapper.readValue(record.value(), MovieEvent.class));
-                    else if (record.topic().equals(Config.DERIVED_TOPIC)) state.acceptDerived(mapper.readValue(record.value(), DerivedEvent.class));
-                }
-                if (!records.isEmpty()) consumer.commitSync();
-            }
+            br.ufes.moviemonitor.config.KafkaSupport.consumeLoop(consumer, records -> records
+                    .forEach(record -> handlers.getOrDefault(record.topic(), value -> {}).accept(record.value())));
         } catch (Exception e) {
             System.err.println("Dashboard Kafka consumer stopped: " + e.getMessage());
         }
@@ -72,8 +73,9 @@ public final class DashboardServer {
                 AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 3000))) {
             try {
                 var nodes = admin.describeCluster().nodes().get(3, TimeUnit.SECONDS);
-                nodes.stream().sorted(Comparator.comparingInt(org.apache.kafka.common.Node::id))
-                        .forEach(node -> brokers.add(Map.of("id", node.id(), "host", node.host(), "port", node.port(), "status", "ONLINE")));
+                nodes.stream().sorted(Comparator.comparingInt(Node::id))
+                        .map(DashboardServer::brokerRow)
+                        .forEach(brokers::add);
                 result.put("online", !nodes.isEmpty());
             } catch (Exception e) {
                 result.put("online", false);
@@ -82,32 +84,40 @@ public final class DashboardServer {
                 try {
                     var topicDescriptions = admin.describeTopics(List.of(Config.MOVIE_TOPIC, Config.DERIVED_TOPIC))
                             .allTopicNames().get(3, TimeUnit.SECONDS);
-                    for (String topicName : List.of(Config.MOVIE_TOPIC, Config.DERIVED_TOPIC)) {
-                        var topic = topicDescriptions.get(topicName);
-                        if (topic != null) {
-                            int replication = topic.partitions().stream().mapToInt(p -> p.replicas().size()).max().orElse(0);
-                            topics.add(Map.of("name", topicName, "partitions", topic.partitions().size(), "replication", replication));
-                        }
-                    }
+                    Stream.of(Config.MOVIE_TOPIC, Config.DERIVED_TOPIC)
+                            .map(topicDescriptions::get)
+                            .filter(Objects::nonNull)
+                            .map(DashboardServer::topicRow)
+                            .forEach(topics::add);
                 } catch (Exception ignored) {
                     // Cluster connectivity is reported separately from topic metadata availability.
                 }
                 try {
-                    Set<String> activeGroups = new HashSet<>();
-                    admin.listConsumerGroups().all().get(3, TimeUnit.SECONDS).forEach(g -> activeGroups.add(g.groupId()));
-                    for (String group : EXPECTED_GROUPS) groups.put(group, activeGroups.contains(group) ? "SEEN" : "NOT SEEN");
+                    Set<String> activeGroups = admin.listConsumerGroups().all().get(3, TimeUnit.SECONDS).stream()
+                            .map(listing -> listing.groupId())
+                            .collect(Collectors.toSet());
+                    EXPECTED_GROUPS.forEach(group -> groups.put(group, activeGroups.contains(group) ? "SEEN" : "NOT SEEN"));
                 } catch (Exception ignored) {
-                    for (String group : EXPECTED_GROUPS) groups.put(group, "UNKNOWN");
+                    EXPECTED_GROUPS.forEach(group -> groups.put(group, "UNKNOWN"));
                 }
             }
         } catch (Exception e) {
             result.put("online", false);
         }
-        for (String group : EXPECTED_GROUPS) groups.putIfAbsent(group, "UNKNOWN");
+        EXPECTED_GROUPS.forEach(group -> groups.putIfAbsent(group, "UNKNOWN"));
         result.put("brokers", brokers);
         result.put("topics", topics);
         result.put("consumerGroups", groups);
         return result;
+    }
+
+    private static Map<String, Object> brokerRow(Node node) {
+        return Map.of("id", node.id(), "host", node.host(), "port", node.port(), "status", "ONLINE");
+    }
+
+    private static Map<String, Object> topicRow(TopicDescription topic) {
+        int replication = topic.partitions().stream().mapToInt(p -> p.replicas().size()).max().orElse(0);
+        return Map.of("name", topic.name(), "partitions", topic.partitions().size(), "replication", replication);
     }
 
     private static String kafkaOnline() {

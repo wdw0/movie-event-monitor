@@ -5,3 +5,4 @@ target/
 *.log
 *:Zone.Identifier
 Projeto1.pdf
+.claude/
