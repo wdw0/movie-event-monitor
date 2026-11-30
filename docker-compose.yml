@@ -189,15 +189,26 @@ services:
     container_name: movie-release
     command: ["br.ufes.moviemonitor.consumer.ReleaseConsumer"]
 
-  analyzer:
+  # Kafka Streams: tendências e padrões (CEP / álgebra de Allen) -> movie-derived-events.
+  streams:
     <<: *app
-    container_name: movie-analyzer
-    command: ["br.ufes.moviemonitor.consumer.EventAnalyzer"]
+    container_name: movie-streams
+    command: ["br.ufes.moviemonitor.streams.MovieStreamsApp"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
+      KAFKA_STREAMS_STATE_DIR: "/tmp/kafka-streams-state"
 
   action:
     <<: *app
     container_name: movie-action
     command: ["br.ufes.moviemonitor.consumer.ActionConsumer"]
+
+  # Fontes de eventos: escolha uma com COMPOSE_PROFILES (synthetic | tmdb) no .env.
+  synthetic-producer:
+    <<: *app
+    container_name: movie-synthetic-producer
+    command: ["br.ufes.moviemonitor.producer.SyntheticMovieProducer"]
+    profiles: ["synthetic"]
 
   # Sem TMDB_API_KEY o producer aborta; para após 5 tentativas.
   producer:
@@ -205,6 +216,7 @@ services:
     container_name: movie-producer
     command: ["br.ufes.moviemonitor.producer.MovieProducer"]
     restart: on-failure:5
+    profiles: ["tmdb"]
 
 
 volumes:

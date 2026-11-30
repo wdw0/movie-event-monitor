@@ -16,7 +16,8 @@ public final class MovieProducer {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     for (MovieEvent event : tmdb.popularMovies(pages)) {
-                        producer.send(new ProducerRecord<>(Config.MOVIE_TOPIC, Integer.toString(event.movieId()), mapper.writeValueAsString(event))).get();
+                        producer.send(new ProducerRecord<>(Config.MOVIE_TOPIC, null, event.timestamp().toEpochMilli(),
+                                Integer.toString(event.movieId()), mapper.writeValueAsString(event))).get();
                         System.out.printf("Published %s: %s%n", event.eventType(), event.title());
                     }
                 } catch (Exception e) { System.err.println("Poll failed: " + e.getMessage()); }

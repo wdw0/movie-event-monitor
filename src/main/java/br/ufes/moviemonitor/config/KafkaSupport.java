@@ -1,7 +1,10 @@
 package br.ufes.moviemonitor.config;
 
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import java.util.Properties;
@@ -18,5 +21,10 @@ public final class KafkaSupport {
         p.put("key.deserializer", StringDeserializer.class.getName()); p.put("value.deserializer", StringDeserializer.class.getName());
         p.put("auto.offset.reset", "earliest"); p.put("enable.auto.commit", "false");
         return new KafkaConsumer<>(p);
+    }
+
+    public static void commitProcessed(KafkaConsumer<?, ?> consumer, ConsumerRecord<?, ?> record) {
+        TopicPartition partition = new TopicPartition(record.topic(), record.partition());
+        consumer.commitSync(java.util.Map.of(partition, new OffsetAndMetadata(record.offset() + 1)));
     }
 }

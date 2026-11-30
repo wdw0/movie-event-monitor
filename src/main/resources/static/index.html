@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c111b">
+  <title>Movie Monitor</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <main class="page-shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">▶</span><div><h1>Movie Monitor</h1><p>Acompanhe filmes e sinais em tempo real</p></div></div>
+      <div class="status-area"><span id="update-note" class="update-note">Aguardando dados de filmes</span><span id="health-pill" class="health-pill pending"><i></i><span id="health-text">Conectando ao Kafka</span></span><button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">☀ Modo claro</button></div>
+    </header>
+
+    <section class="summary-grid" aria-label="Resumo">
+      <article class="summary-card"><span class="summary-icon violet">▣</span><div><span class="summary-label">FILMES ACOMPANHADOS</span><strong id="stat-movies">—</strong></div></article>
+      <article class="summary-card"><span class="summary-icon blue">↻</span><div><span class="summary-label">ATUALIZAÇÕES RECEBIDAS</span><strong id="stat-events">—</strong></div></article>
+      <article class="summary-card"><span class="summary-icon orange">↗</span><div><span class="summary-label">TENDÊNCIAS DETECTADAS</span><strong id="stat-trending">—</strong></div></article>
+      <article class="summary-card"><span class="summary-icon green">✦</span><div><span class="summary-label">FILMES NOVOS NO FLUXO</span><strong id="stat-new">—</strong></div></article>
+    </section>
+
+    <section class="catalog-section" id="movies">
+      <div class="section-heading"><div><span class="section-kicker">CATÁLOGO EM TEMPO REAL</span><h2>Filmes acompanhados</h2><p>Os valores variam ao longo da demonstração. A lista permanece organizada por título.</p></div></div>
+      <div class="catalog-tools">
+        <div class="filter-group" role="group" aria-label="Filtrar filmes"><span>Mostrar</span><select id="movie-filter" aria-label="Filtrar filmes"><option value="all">Todos os filmes</option><option value="trending">Somente em tendência</option><option value="composite">Com eventos compostos</option></select></div>
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="movie-search" type="search" placeholder="Buscar filme" autocomplete="off"><kbd>⌘ K</kbd></label>
+      </div>
+      <div class="catalog-meta"><span id="movie-count-label">0 filmes</span><span class="live-label"><i></i> ATUALIZAÇÃO AO VIVO</span></div>
+      <div id="movie-grid" class="movie-grid"><div class="empty-state">Aguardando eventos de filmes…</div></div>
+    </section>
+
+    <section class="activity-section">
+      <div class="section-heading activity-heading"><div><span class="section-kicker">KAFKA STREAMS</span><h2>Sinais recentes</h2><p>Eventos compostos e situações detectadas pelo sistema.</p></div><div class="activity-tools"><select id="event-filter" aria-label="Filtrar eventos"><option value="all">Todos os sinais</option><option value="composite">Somente eventos compostos</option><option value="MOVIE_TRENDING">Filmes em tendência</option><option value="POPULARITY_SURGE">Aumento de popularidade</option><option value="HIGH_RATING_STREAK">Sequência de notas altas</option><option value="POPULARITY_RATING_OVERLAP">Sobreposição de popularidade e nota</option></select><span id="last-refresh" class="last-refresh">Aguardando atualização</span></div></div>
+      <div id="recent-events" class="activity-list"><div class="empty-state">Aguardando alertas…</div></div>
+    </section>
+
+    <footer><span>Projeto de monitoramento de filmes com Apache Kafka</span><span>Fonte de demonstração: gerador sintético</span></footer>
+  </main>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>
