@@ -1,0 +1,8 @@
+{
+  "name": "movie-event-monitor-slides",
+  "private": true,
+  "description": "Gerador dos slides do Movie Event Monitor 2.0 (fora da aplicação)",
+  "dependencies": {
+    "pptxgenjs": "3.12.0"
+  }
+}

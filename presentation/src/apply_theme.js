@@ -1,0 +1,56 @@
+// Grava as cores e o nome do tema no deck gerado pelo pptxgenjs (que só grava as fontes do tema).
+// Adaptado do utilitário do skill de PowerPoint usado para gerar esta apresentação.
+//
+//   const { applyTheme } = require("./apply_theme.js");
+//   await pres.writeFile({ fileName: "deck.pptx" });
+//   await applyTheme("deck.pptx", { name, colors: { dk1, lt1, dk2, lt2, accent1..accent6, hlink, folHlink } });
+//
+// Também corrige duas falhas que o pptxgenjs grava e que fazem o PowerPoint oferecer reparo.
+const fs = require("fs");
+
+function loadJSZip() {
+	try {
+		return require(require.resolve("jszip", { paths: [require.resolve("pptxgenjs")] }));
+	} catch {
+		throw new Error(`pptxgenjs and the jszip that comes with it cannot be found from ${__filename}. Set NODE_PATH to the node_modules folder. Nothing was changed.`);
+	}
+}
+
+const SLOTS = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+const shown = (s) => JSON.stringify(String(s).slice(0, 80));
+const DASHES = ["solid", "dot", "dash", "lgDash", "dashDot", "lgDashDot", "lgDashDotDot", "sysDash", "sysDot", "sysDashDot", "sysDashDotDot"];
+
+function themeXml(xml, theme) {
+	if (!theme || !theme.name) throw new Error("theme.name is required. Nothing was changed.");
+	const name = String(theme.name).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	const colors = theme.colors || theme;
+	for (const k of SLOTS) {
+		if (!/^[0-9A-Fa-f]{6}$/.test(String(colors[k]))) throw new Error(`theme.colors.${k} is ${JSON.stringify(colors[k])}; it must be six hex digits with no "#". Nothing was changed.`);
+	}
+	const scheme = `<a:clrScheme name="${name}">` + SLOTS.map((k) => `<a:${k}><a:srgbClr val="${String(colors[k]).toUpperCase()}"/></a:${k}>`).join("") + "</a:clrScheme>";
+	const out = xml
+		.replace(/<a:clrScheme\b[\s\S]*?<\/a:clrScheme>/, () => scheme)
+		.replace(/(<a:(?:theme|fontScheme)\b[^>]*?\bname=")[^"]*"/g, (_, head) => `${head}${name}"`);
+	if (!out.includes(scheme)) throw new Error("ppt/theme/theme1.xml has no <a:clrScheme> to replace. Nothing was changed.");
+	return out;
+}
+
+async function applyTheme(deckPath, theme, outPath = deckPath) {
+	const zip = await loadJSZip().loadAsync(fs.readFileSync(deckPath));
+	const part = "ppt/theme/theme1.xml";
+	if (!zip.file(part)) throw new Error(`${deckPath} has no ${part}. Nothing was changed.`);
+	zip.file(part, themeXml(await zip.file(part).async("string"), theme));
+	for (const name of Object.keys(zip.files)) {
+		if (!name.endsWith(".xml")) continue;
+		const xml = await zip.file(name).async("string");
+		const bad = xml.match(/<a:srgbClr val="((?![0-9A-Fa-f]{6}")[^"]*)"/);
+		if (bad) throw new Error(`${shown(name)} has an <a:srgbClr> whose val is ${shown(bad[1])}, not six hex digits. Nothing was changed.`);
+		const dash = [...xml.matchAll(/<a:prstDash val="([^"]*)"/g)].find((m) => !DASHES.includes(m[1].trim()));
+		if (dash) throw new Error(`${shown(name)} has an <a:prstDash> whose val is ${shown(dash[1])}. Nothing was changed.`);
+		if (xml.includes('<c:crossesAt val="autoZero"/>')) zip.file(name, xml.replaceAll('<c:crossesAt val="autoZero"/>', '<c:crosses val="autoZero"/>'));
+	}
+	for (const name of Object.keys(zip.files)) if (zip.files[name].dir) delete zip.files[name];
+	fs.writeFileSync(outPath, await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+}
+
+module.exports = { applyTheme };
