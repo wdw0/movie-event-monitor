@@ -31,7 +31,7 @@ Este documento registra as decisões definitivas tomadas pelo grupo depois do re
 | Retenção/grace | Agregações: retenção de 48h, grace de 1h. Joins: grace de 26h (S03 e S05). | Valores sugeridos no doc 03; os testes de fechamento, atraso e pares passam. |
 | Deduplicação | S01 rejeita `timestamp ≤ último aceito`. Janelas guardam a lista de instantes distintos (uma observação por instante; empate = duplicata). Dashboard deduplica por `eventId`. | Simples e suficiente para os testes de duplicatas e atrasos. |
 | Falhas de leitura | `LogAndContinueExceptionHandler` para JSON inválido, mais um `filter` de validação com log do motivo. Sem DLQ. | Uma linha de configuração; nada derruba a topologia. |
-| Estado | State Stores nativos (RocksDB + changelog). Volume Docker nomeado por ambiente (`streams-sim-state`, `streams-real-state`). | Recuperação no reinício sem banco externo. |
+| Estado | State Stores nativos com changelog (RocksDB para aggregate e joins; buffer do Suppress em memória). Volume Docker nomeado por ambiente (`streams-sim-state`, `streams-real-state`). | Recuperação no reinício sem banco externo. |
 | Simulador | Época fixa `2026-01-05T00:00Z`, passos de 30 min, 245 passos (até o dia 5 às 02:00), ritmo `SIMULATOR_STEP_DELAY_MS` (padrão 250 ms ≈ 1 min de demonstração). Publica e termina. | Determinístico e repetível com `scripts/reset-sim.sh`. |
 | Reset | `scripts/reset-sim.sh` para os serviços sim, roda `kafka-streams-application-reset`, recria só os tópicos `sim.*` e apaga só o volume `streams-sim-state`. | Nunca toca o ambiente real. |
 | Dashboard | Relê os tópicos do ambiente desde o início ao iniciar (projeção em memória, deduplicada por `eventId`). | Reinício não perde histórico, sem persistência nova. |

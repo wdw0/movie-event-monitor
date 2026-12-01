@@ -13,7 +13,7 @@ Este relatório descreve o que foi **efetivamente implementado e executado**. To
 - Ambientes real e simulado isolados por tópicos, `application.id`, grupo do dashboard, estado e serviços (`--profile sim` / `--profile real`).
 - Simulador determinístico com cinco filmes fictícios (quatro cenários + controle). Execução integrada: **24 eventos compostos** (S01×1, S02×11, S03×1, S05×11), exatamente os previstos por um cálculo independente, e nenhum para o filme neutro.
 - **35 testes JUnit, 0 falhas**, incluindo 12 testes de topologia com `TopologyTestDriver`.
-- Recuperação de estado comprovada: com o Kafka Streams **morto com SIGKILL** no meio da simulação, o sistema terminou com os mesmos 24 eventos, sem perdas e sem duplicatas, inclusive pares S03/S05 cujo primeiro lado foi detectado antes da queda.
+- Continuidade após falha verificada no cenário testado: com o Kafka Streams **morto com SIGKILL** no meio da simulação e o volume de estado local mantido, o sistema terminou com os mesmos 24 eventos, sem perdas e sem duplicatas observadas, inclusive pares S03/S05 cujo primeiro lado foi detectado antes da queda. O teste não isola a restauração exclusivamente pelo changelog nem comprova exactly-once.
 - Dashboard do colega reaproveitado e adaptado: mostra os quatro eventos, evidências e intervalos, o ambiente ativo e não recalcula nenhuma regra.
 
 ## 2. Componentes
@@ -58,7 +58,7 @@ Infraestrutura de três brokers KRaft, `Dockerfile` (imagem única), `config/Jso
 
 **GroupByKey e Aggregate.** `groupByKey` agrupa registros com a mesma chave (aqui, `movieId`) sem reparticionar, porque a chave já é o filme. `aggregate` mantém um acumulador por chave (ou por chave e janela) e o atualiza a cada registro.
 
-**State Store e changelog.** Cada store fica em disco local (RocksDB) e é replicado em um tópico interno *changelog*. Se a instância cair, o estado é reconstruído relendo o changelog — foi o que aconteceu no teste com SIGKILL.
+**State Store e changelog.** Os stores do `aggregate` e dos joins são persistentes em disco local (RocksDB, o padrão do Kafka Streams). O buffer do `suppress` é mantido em memória. Todos registram suas mudanças em um tópico interno *changelog*, a partir do qual o estado pode ser reconstruído se o disco local for perdido. No teste com SIGKILL o volume local foi mantido; por isso o teste demonstra continuidade, mas não isola a restauração exclusivamente pelo changelog.
 
 **Event-time × stream-time.** Event-time é o instante em que a observação foi feita (`timestamp`). Stream-time é o maior event-time já visto pela tarefa; ele só avança quando chegam registros. O relógio de parede não fecha janelas.
 
@@ -138,7 +138,7 @@ flowchart LR
 
 4. **Responsabilidades.** `windowedBy` define as janelas; `aggregate` mantém primeira e última observação **por event-time** e o conjunto de instantes distintos (`WindowSummary`); `suppress` segura o resultado até a janela fechar; `mapValues` copia as fronteiras da janela para o valor; `selectKey` volta a chave para `movieId`; `filter` aplica a regra; `mapValues` monta o evento.
 5. **Justificativa.** Hopping capta crescimentos que atravessam a meia-noite. `aggregate` e não `count`, porque precisamos de valores iniciais e finais, e não só da quantidade. `suppress` evita resultados preliminares. Avanço de 6h (decisão D1) mantém a sobreposição com um número administrável de eventos.
-6. **Estado.** `hopping-summary-store` (janelas, retenção 48h) e `hopping-final-result-store` (buffer do Suppress), ambos com changelog.
+6. **Estado.** `hopping-summary-store` (janelas, retenção 48h) e `hopping-final-result-store` (buffer do Suppress, mantido em memória), ambos com changelog.
 7. **Semântica temporal.** Janelas UTC `[início, fim)` alinhadas a 00h/06h/12h/18h; fecham quando o stream-time alcança `fim + 1h`. Atraso dentro do grace atualiza a janela; depois dela, é descartado (testado). Duplicatas (mesmo instante) contam uma vez. O timestamp do resultado é o da **última observação** (validado em teste).
 8. **Evento produzido.** `POPULARITY_SURGE`, um por janela fechada positiva, com janela nominal, intervalo observado, valores, crescimento absoluto/percentual e contagem.
 9. **Alternativas descartadas.** Tumbling (perde crescimentos entre dois dias); avanço de 1h (22 eventos para um único surto no cenário de teste); emissão sem Suppress.
@@ -247,7 +247,7 @@ Casos do `MovieStreamsTopologyTest`:
 | Verificação | Resultado |
 |---|---|
 | Demonstração sim do zero | 24 eventos (S01×1, S02×11, S03×1, S05×11), 1225 observações, 5 filmes, 0 duplicatas. Simulação ≈ 1 min (245 passos × 250 ms). |
-| Recuperação de estado | Streams morto com `docker kill` no dia 1 simulado e religado 10 s depois: 9 eventos antes + 15 depois = 24, sem duplicatas. Pares S05 e o par S03 combinaram um lado detectado **antes** da queda com o outro **depois**: os stores foram restaurados pelo changelog. |
+| Recuperação de estado | Streams morto com `docker kill` no dia 1 simulado e religado 10 s depois: 9 eventos antes + 15 depois = 24, sem duplicatas. Pares S05 e o par S03 combinaram um lado detectado **antes** da queda com o outro **depois**: o estado sobreviveu ao reinício. Como o volume local foi mantido, o teste não isola a restauração exclusivamente pelo changelog nem comprova exactly-once. |
 | Isolamento real × sim | Os dois ambientes rodando ao mesmo tempo: o real recebeu 100 observações da TMDB (93 distintas; 7 repetidas entre páginas do Discover reconhecidas pelo `eventId`) e 0 eventos compostos; o sim continuou com os mesmos 24. |
 | Dashboard | Reinício reconstrói a projeção a partir dos tópicos (24 eventos, 1225 observações). Captura conferida em Chrome headless. |
 | Repetição da demonstração | Passos do `reset-sim.sh` executados individualmente (reset da aplicação, recriação dos tópicos `sim.*`, remoção do volume) e nova execução com o mesmo resultado. |
