@@ -14,14 +14,10 @@ import java.util.concurrent.TimeUnit;
 
 public final class KafkaMonitor {
     private static final long TIMEOUT_SECONDS = 3;
-    private static final List<String> GROUPS = List.of("movie-rating-monitor", "movie-popularity-monitor",
-            "movie-release-monitor", Config.STREAMS_APPLICATION_ID, "movie-action-consumer", Config.DASHBOARD_GROUP);
+    // Apenas os grupos do fluxo aprovado no ambiente ativo (os consumidores legados estão desativados).
+    private static final List<String> GROUPS = List.of(Config.STREAMS_APPLICATION_ID, Config.DASHBOARD_GROUP);
     private static final Map<String, Set<String>> GROUP_TOPICS = Map.of(
-            "movie-rating-monitor", Set.of(Config.MOVIE_TOPIC),
-            "movie-popularity-monitor", Set.of(Config.MOVIE_TOPIC),
-            "movie-release-monitor", Set.of(Config.MOVIE_TOPIC),
             Config.STREAMS_APPLICATION_ID, Set.of(Config.MOVIE_TOPIC),
-            "movie-action-consumer", Set.of(Config.DERIVED_TOPIC),
             Config.DASHBOARD_GROUP, Set.of(Config.MOVIE_TOPIC, Config.DERIVED_TOPIC));
 
     public KafkaSnapshot snapshot() {

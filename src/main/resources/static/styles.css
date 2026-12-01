@@ -83,23 +83,27 @@ kbd { padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; col
 .signal-tag.high-rating { color: #91caff; background: #1f3449; }
 .signal-tag.high-popularity { color: #ffc477; background: #3d3022; }
 .signal-tag.popularity_surge { color: #ffc477; background: #403020; }
-.signal-tag.high_rating_streak { color: #83dfac; background: #1c382c; }
-.signal-tag.popularity_rating_overlap { color: #8bd4ed; background: #1c3642; }
+.signal-tag.movie_resurgence { color: #83dfac; background: #1c382c; }
+.signal-tag.movie_reception_divergence { color: #8bd4ed; background: #1c3642; }
 .no-signal { align-self: center; color: var(--subtle); font-size: 8px; }
 .activity-heading { align-items: center; }
 .activity-tools { display: flex; align-items: center; gap: 12px; }
 .last-refresh { color: var(--subtle); font-size: 10px; white-space: nowrap; }
 .activity-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.activity-row { min-width: 0; display: grid; grid-template-columns: 8px 56px minmax(110px, .8fr) minmax(0, 1.2fr); align-items: center; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); }
+.activity-row { min-width: 0; display: grid; grid-template-columns: 8px 92px minmax(150px, .6fr) minmax(0, 2fr); align-items: center; gap: 9px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); }
 .activity-dot { width: 7px; height: 7px; border-radius: 50%; background: #a695ff; }
 .activity-row.popularity_surge .activity-dot { background: #e8ae63; }
-.activity-row.high_rating_streak .activity-dot { background: #59c98e; }
-.activity-row.popularity_rating_overlap .activity-dot { background: #60bddb; }
+.activity-row.movie_resurgence .activity-dot { background: #59c98e; }
+.activity-row.movie_reception_divergence .activity-dot { background: #60bddb; }
 .activity-row time { color: var(--subtle); font-size: 9px; }
 .activity-copy { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .activity-copy strong { overflow: hidden; color: var(--text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .activity-copy span { overflow: hidden; color: var(--accent); font-size: 8px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.activity-description { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.activity-description { min-width: 0; display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 9px; line-height: 1.45; }
+.activity-list { grid-template-columns: 1fr; }
+.activity-row.movie_trending .activity-dot { background: #ef8fb0; }
+.mode-pill { padding: 8px 11px; border: 1px solid #23533f; border-radius: 99px; color: #7fdaa9; background: #14271f; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.mode-pill.simulated { border-color: #6b5321; color: #ffd27a; background: #2f2512; }
 .empty-state { grid-column: 1 / -1; display: grid; min-height: 100px; place-items: center; color: var(--muted); font-size: 11px; }
 footer { display: flex; justify-content: space-between; padding: 0 2px 22px; color: var(--subtle); font-size: 9px; }
 
@@ -118,8 +122,8 @@ footer { display: flex; justify-content: space-between; padding: 0 2px 22px; col
 .light-theme .signal-tag { color: #6253bc; background: #f1efff; }
 .light-theme .signal-tag.high-rating { color: #3471ad; background: #eef6ff; }
 .light-theme .signal-tag.high-popularity, .light-theme .signal-tag.popularity_surge { color: #b46e28; background: #fff4e6; }
-.light-theme .signal-tag.high_rating_streak { color: #267652; background: #eaf7ef; }
-.light-theme .signal-tag.popularity_rating_overlap { color: #34739a; background: #eaf6fc; }
+.light-theme .signal-tag.movie_resurgence { color: #267652; background: #eaf7ef; }
+.light-theme .signal-tag.movie_reception_divergence { color: #34739a; background: #eaf6fc; }
 
 @media (max-width: 1100px) { .movie-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {

@@ -7,59 +7,66 @@ import br.ufes.moviemonitor.model.MovieEvent;
 import java.time.Instant;
 import java.util.*;
 
-/** In-memory, read-only view of events observed by the independent dashboard group. */
+/**
+ * Projeção em memória, somente leitura, dos tópicos do ambiente ativo.
+ *
+ * O dashboard não aplica nenhuma regra CEP: apenas apresenta observações e eventos compostos produzidos
+ * pelo Kafka Streams. Eventos são deduplicados por eventId, então uma repetição física (at-least-once)
+ * não é contada duas vezes. O estado se perde ao reiniciar; é reconstruído relendo os tópicos.
+ */
 public final class DashboardState {
-    private static final int MAX_RECENT_EVENTS = 150;
+    public static final List<String> COMPOSITE_TYPES = List.of("MOVIE_TRENDING", "POPULARITY_SURGE",
+            "MOVIE_RESURGENCE", "MOVIE_RECEPTION_DIVERGENCE");
+    private static final int MAX_RECENT_EVENTS = 200;
     private static final int MAX_POPULARITY_POINTS = 120;
-    private final double ratingThreshold = Config.decimal("HIGH_RATING_THRESHOLD", 8.0);
-    private final double popularityThreshold = Config.decimal("HIGH_POPULARITY_THRESHOLD", 80.0);
     private final Map<Integer, MovieRow> movies = new HashMap<>();
-    private final Set<Integer> newMovieIds = new HashSet<>();
+    private final Set<String> seenEventIds = new HashSet<>();
     private final Set<Integer> trendingMovieIds = new HashSet<>();
     private final Map<Integer, Set<String>> streamSignals = new HashMap<>();
     private final Map<String, Long> eventCounts = new LinkedHashMap<>();
     private final Deque<EventRow> recentEvents = new ArrayDeque<>();
     private final Deque<PopularityPoint> popularityHistory = new ArrayDeque<>();
+    private long observations;
+    private long compositeEvents;
+    private long duplicatesIgnored;
     private long eventSequence;
 
     public DashboardState() {
-        for (String type : List.of("MOVIE_UPDATE", "HIGH_RATING", "HIGH_POPULARITY", "NEW_MOVIE", "MOVIE_TRENDING",
-                "POPULARITY_SURGE", "HIGH_RATING_STREAK", "POPULARITY_RATING_OVERLAP"))
-            eventCounts.put(type, 0L);
+        for (String type : COMPOSITE_TYPES) eventCounts.put(type, 0L);
     }
 
     public synchronized void accept(MovieEvent event) {
-        boolean firstSeen = !movies.containsKey(event.movieId());
-        MovieRow row = movies.computeIfAbsent(event.movieId(), ignored -> new MovieRow(event));
+        // Mesmo contrato aceito pelo Kafka Streams: só observações v2 da fonte deste ambiente.
+        if (event.schemaVersion() != MovieEvent.SCHEMA_VERSION || !Config.SOURCE.equals(event.source())) return;
+        if (!firstTime(event.eventId())) return;
+        observations++;
+        MovieRow row = movies.computeIfAbsent(event.movieId(), ignored -> new MovieRow(event.movieId()));
         row.update(event);
-        addEvent("MOVIE_UPDATE", event.movieId(), event.title(), "Movie observation", event.timestamp());
         popularityHistory.addLast(new PopularityPoint(event.timestamp(), event.title(), event.popularity()));
         while (popularityHistory.size() > MAX_POPULARITY_POINTS) popularityHistory.removeFirst();
-
-        if (firstSeen) {
-            newMovieIds.add(event.movieId());
-            addEvent("NEW_MOVIE", event.movieId(), event.title(), "First observation in this stream", event.timestamp());
-        }
-        if (event.rating() >= ratingThreshold) {
-            addEvent("HIGH_RATING", event.movieId(), event.title(), "Rating " + event.rating() + " meets threshold " + ratingThreshold, event.timestamp());
-        }
-        if (event.popularity() >= popularityThreshold) {
-            addEvent("HIGH_POPULARITY", event.movieId(), event.title(), "Popularity " + event.popularity() + " meets threshold " + popularityThreshold, event.timestamp());
-        }
-        row.isNew = newMovieIds.contains(event.movieId());
-        row.isTrending = trendingMovieIds.contains(event.movieId());
     }
 
     public synchronized void accept(MovieAlertEvent event) {
+        if (!firstTime(event.eventId())) return;
+        compositeEvents++;
+        eventCounts.merge(event.eventType(), 1L, Long::sum);
         if ("MOVIE_TRENDING".equals(event.eventType())) trendingMovieIds.add(event.movieId());
         streamSignals.computeIfAbsent(event.movieId(), ignored -> new LinkedHashSet<>()).add(event.eventType());
-        MovieRow row = movies.get(event.movieId());
-        if (row != null && "MOVIE_TRENDING".equals(event.eventType())) row.isTrending = true;
-        addEvent(event.eventType(), event.movieId(), event.title(), String.valueOf(event.details()), event.timestamp());
+        recentEvents.addFirst(new EventRow(++eventSequence, event.eventId(), event.eventType(), event.movieId(),
+                event.title(), event.timestamp(), event.details()));
+        while (recentEvents.size() > MAX_RECENT_EVENTS) recentEvents.removeLast();
+    }
+
+    /** Sem eventId (contrato inválido) o evento é exibido; com eventId repetido é ignorado. */
+    private boolean firstTime(String eventId) {
+        if (eventId == null || seenEventIds.add(eventId)) return true;
+        duplicatesIgnored++;
+        return false;
     }
 
     public synchronized Overview overview() {
-        return new Overview(movies.size(), eventSequence, trendingMovieIds.size(), newMovieIds.size(),
+        return new Overview(Config.MODE, Config.SOURCE, Config.MOVIE_TOPIC, Config.DERIVED_TOPIC, movies.size(),
+                observations, compositeEvents, trendingMovieIds.size(), duplicatesIgnored,
                 Collections.unmodifiableMap(new LinkedHashMap<>(eventCounts)), Instant.now());
     }
 
@@ -69,24 +76,23 @@ public final class DashboardState {
                 .toList();
     }
 
-    public synchronized List<EventRow> events() { return List.copyOf(recentEvents); }
+    /** Eventos mais recentes primeiro pelo tempo de negócio (a chegada entre partições não segue essa ordem). */
+    public synchronized List<EventRow> events() {
+        return recentEvents.stream()
+                .sorted(Comparator.comparing(EventRow::timestamp, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(EventRow::id, Comparator.reverseOrder()))
+                .toList();
+    }
     public synchronized List<PopularityPoint> popularityHistory() { return List.copyOf(popularityHistory); }
 
-    private void addEvent(String type, int movieId, String title, String summary, Instant timestamp) {
-        eventSequence++;
-        eventCounts.compute(type, (ignored, count) -> count == null ? 1L : count + 1L);
-        if (Set.of("MOVIE_UPDATE", "HIGH_RATING", "HIGH_POPULARITY").contains(type)) return;
-        recentEvents.addFirst(new EventRow(eventSequence, type, movieId, title, summary,
-                timestamp == null ? Instant.now() : timestamp));
-        while (recentEvents.size() > MAX_RECENT_EVENTS) recentEvents.removeLast();
-    }
-
-    public record Overview(int moviesTracked, long eventsObserved, int trendingMovies, int newMovies,
+    public record Overview(String mode, String source, String inputTopic, String outputTopic, int moviesTracked,
+                           long observations, long compositeEvents, int trendingMovies, long duplicatesIgnored,
                            Map<String, Long> eventsByType, Instant updatedAt) {}
     public record MovieView(int movieId, String title, String releaseDate, double rating, int voteCount,
-                            double popularity, boolean highRating, boolean highPopularity,
-                            boolean isNew, boolean trending, List<String> streamSignals, Instant lastUpdate) {}
-    public record EventRow(long id, String type, int movieId, String title, String summary, Instant timestamp) {}
+                            double popularity, boolean trending, List<String> streamSignals,
+                            Instant lastUpdate, Instant receivedAt) {}
+    public record EventRow(long id, String eventId, String type, int movieId, String title, Instant timestamp,
+                           Map<String, Object> details) {}
     public record PopularityPoint(Instant timestamp, String title, double popularity) {}
 
     private final class MovieRow {
@@ -97,15 +103,14 @@ public final class DashboardState {
         private int voteCount;
         private double popularity;
         private Instant lastUpdate;
-        private boolean isNew;
-        private boolean isTrending;
+        private Instant receivedAt;
 
-        private MovieRow(MovieEvent event) {
-            this.movieId = event.movieId();
-            update(event);
-        }
+        private MovieRow(int movieId) { this.movieId = movieId; }
 
+        /** Mantém a observação mais recente pelo event-time, mesmo se as mensagens chegarem fora de ordem. */
         private void update(MovieEvent event) {
+            receivedAt = Instant.now();
+            if (lastUpdate != null && event.timestamp() != null && event.timestamp().isBefore(lastUpdate)) return;
             title = event.title();
             releaseDate = event.releaseDate();
             rating = event.rating();
@@ -116,8 +121,8 @@ public final class DashboardState {
 
         private MovieView view() {
             return new MovieView(movieId, title, releaseDate, rating, voteCount, popularity,
-                    rating >= ratingThreshold, popularity >= popularityThreshold, isNew, isTrending,
-                    List.copyOf(streamSignals.getOrDefault(movieId, Set.of())), lastUpdate);
+                    trendingMovieIds.contains(movieId), List.copyOf(streamSignals.getOrDefault(movieId, Set.of())),
+                    lastUpdate, receivedAt);
         }
     }
 }

@@ -21,9 +21,14 @@ public final class DashboardServer {
     public static void main(String[] args) throws Exception { new DashboardServer().start(); }
 
     private void start() throws IOException {
-        Thread consumer = new Thread(new DashboardConsumer(state), "movie-dashboard-consumer");
+        DashboardConsumer kafkaConsumer = new DashboardConsumer(state);
+        Thread consumer = new Thread(kafkaConsumer, "movie-dashboard-consumer");
         consumer.setDaemon(true);
         consumer.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            kafkaConsumer.shutdown();
+            try { consumer.join(5000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        }));
 
         var monitor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread thread = new Thread(r, "movie-dashboard-kafka-health");

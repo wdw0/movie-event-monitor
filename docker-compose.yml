@@ -9,15 +9,27 @@ x-kafka-broker: &kafka-broker
 
 # Componentes Java: mesma imagem, muda apenas a classe principal (`command`).
 # Dentro da rede do compose os brokers são acessados pelo listener INTERNAL.
+# O .env é opcional: o ambiente simulado funciona sem ele.
 x-app: &app
   image: movie-monitor
-  env_file: .env
-  environment:
-    KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
+  env_file:
+    - path: .env
+      required: false
   depends_on:
     topics-init:
       condition: service_completed_successfully
   restart: unless-stopped
+
+# MONITOR_MODE define tópicos, application.id, grupo do dashboard e fonte esperada (ver Config.java).
+x-sim-env: &sim-env
+  KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
+  MONITOR_MODE: "sim"
+  KAFKA_STREAMS_STATE_DIR: "/app/state"
+
+x-real-env: &real-env
+  KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
+  MONITOR_MODE: "real"
+  KAFKA_STREAMS_STATE_DIR: "/app/state"
 
 services:
 
@@ -57,6 +69,8 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
 
       KAFKA_NUM_PARTITIONS: 3
+      # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
 
       KAFKA_LOG_DIRS: "/var/lib/kafka/data"
 
@@ -97,6 +111,8 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
 
       KAFKA_NUM_PARTITIONS: 3
+      # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
 
       KAFKA_LOG_DIRS: "/var/lib/kafka/data"
 
@@ -137,11 +153,14 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
 
       KAFKA_NUM_PARTITIONS: 3
+      # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
 
       KAFKA_LOG_DIRS: "/var/lib/kafka/data"
 
 
-  # Cria os tópicos e termina (one-shot).
+  # Cria os tópicos de negócio dos dois ambientes e termina (one-shot).
+  # Os tópicos internos do Kafka Streams (changelog e repartition) são criados pela própria aplicação.
   topics-init:
     image: apache/kafka:4.3.1
     depends_on:
@@ -160,66 +179,80 @@ services:
         for t in movie-events movie-derived-events; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$BS --create --if-not-exists --topic $$t --partitions 3 --replication-factor 3
         done
+        # O simulador usa event-time fixo no passado (jan/2026). Como a retenção do Kafka é calculada pelo
+        # timestamp do registro, os tópicos simulados não expiram por tempo (retention.ms=-1).
+        for t in sim.movie-events sim.movie-derived-events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$BS --create --if-not-exists --topic $$t --partitions 3 --replication-factor 3 --config retention.ms=-1
+        done
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$BS --list
 
+  # ---------- Ambiente simulado (docker compose --profile sim up --build) ----------
 
-  dashboard:
+  # Publica os cenários determinísticos em sim.movie-events e termina.
+  simulator:
+    <<: *app
+    container_name: movie-simulator
+    command: ["br.ufes.moviemonitor.producer.SyntheticMovieProducer"]
+    environment: *sim-env
+    restart: "no"
+    profiles: ["sim"]
+
+  streams-sim:
+    <<: *app
+    container_name: movie-streams-sim
+    command: ["br.ufes.moviemonitor.streams.MovieStreamsApp"]
+    environment: *sim-env
+    volumes:
+      - streams-sim-state:/app/state
+    profiles: ["sim"]
+
+  dashboard-sim:
     <<: *app
     build: .
-    container_name: movie-dashboard
+    container_name: movie-dashboard-sim
     command: ["br.ufes.moviemonitor.dashboard.DashboardServer"]
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
-      DASHBOARD_PORT: "8080"
+    environment: *sim-env
     ports:
       - "8080:8080"
+    profiles: ["sim"]
 
-  rating:
-    <<: *app
-    container_name: movie-rating
-    command: ["br.ufes.moviemonitor.consumer.RatingConsumer"]
-
-  popularity:
-    <<: *app
-    container_name: movie-popularity
-    command: ["br.ufes.moviemonitor.consumer.PopularityConsumer"]
-
-  release:
-    <<: *app
-    container_name: movie-release
-    command: ["br.ufes.moviemonitor.consumer.ReleaseConsumer"]
-
-  # Kafka Streams: tendências e padrões (CEP / álgebra de Allen) -> movie-derived-events.
-  streams:
-    <<: *app
-    container_name: movie-streams
-    command: ["br.ufes.moviemonitor.streams.MovieStreamsApp"]
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: "broker1:19092,broker2:19092,broker3:19092"
-      KAFKA_STREAMS_STATE_DIR: "/tmp/kafka-streams-state"
-
-  action:
-    <<: *app
-    container_name: movie-action
-    command: ["br.ufes.moviemonitor.consumer.ActionConsumer"]
-
-  # Fontes de eventos: escolha uma com COMPOSE_PROFILES (synthetic | tmdb) no .env.
-  synthetic-producer:
-    <<: *app
-    container_name: movie-synthetic-producer
-    command: ["br.ufes.moviemonitor.producer.SyntheticMovieProducer"]
-    profiles: ["synthetic"]
+  # ---------- Ambiente real (docker compose --profile real up --build; requer TMDB_API_KEY no .env) ----------
 
   # Sem TMDB_API_KEY o producer aborta; para após 5 tentativas.
   producer:
     <<: *app
     container_name: movie-producer
     command: ["br.ufes.moviemonitor.producer.MovieProducer"]
+    environment: *real-env
     restart: on-failure:5
-    profiles: ["tmdb"]
+    profiles: ["real"]
+
+  streams-real:
+    <<: *app
+    container_name: movie-streams-real
+    command: ["br.ufes.moviemonitor.streams.MovieStreamsApp"]
+    environment: *real-env
+    volumes:
+      - streams-real-state:/app/state
+    profiles: ["real"]
+
+  dashboard-real:
+    <<: *app
+    build: .
+    container_name: movie-dashboard-real
+    command: ["br.ufes.moviemonitor.dashboard.DashboardServer"]
+    environment: *real-env
+    ports:
+      - "8081:8080"
+    profiles: ["real"]
+
+  # Os consumidores do Projeto 1 (RatingConsumer, PopularityConsumer, ReleaseConsumer, EventAnalyzer e
+  # ActionConsumer) foram desativados: toda a detecção CEP está no Kafka Streams. O código continua no repositório.
 
 
 volumes:
   broker1-data:
   broker2-data:
   broker3-data:
+  streams-sim-state:
+  streams-real-state:

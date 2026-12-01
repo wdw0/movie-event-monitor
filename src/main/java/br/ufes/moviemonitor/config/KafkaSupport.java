@@ -20,6 +20,8 @@ public final class KafkaSupport {
         Properties p = new Properties(); p.put("bootstrap.servers", Config.BOOTSTRAP); p.put("group.id", group);
         p.put("key.deserializer", StringDeserializer.class.getName()); p.put("value.deserializer", StringDeserializer.class.getName());
         p.put("auto.offset.reset", "earliest"); p.put("enable.auto.commit", "false");
+        // Protocolo de grupo do Kafka 4 (KIP-848): sem rebalanceamento que pare o grupo inteiro.
+        p.put("group.protocol", "consumer");
         return new KafkaConsumer<>(p);
     }
 

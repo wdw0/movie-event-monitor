@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InterestRulesTest {
     private MovieEvent event(int id, double rating, int votes, double popularity) {
-        return new MovieEvent(MovieEvent.TYPE, id, "Film", "2026-01-01", rating, votes, popularity, Instant.EPOCH);
+        return MovieEvent.observation("SIMULATION", id, "Film", "2026-01-01", rating, votes, popularity, Instant.EPOCH, java.util.List.of());
     }
     @Test void detectsHighRatingAtThreshold() { assertTrue(InterestRules.highRating(event(1, 8, 10, 12), 8)); }
     @Test void detectsHighPopularityAtThreshold() { assertTrue(InterestRules.highPopularity(event(1, 5, 10, 80), 80)); }

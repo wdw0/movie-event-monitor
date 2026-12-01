@@ -24,7 +24,8 @@ public final class TmdbClient {
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper mapper = Json.mapper();
     public TmdbClient(String apiKey) { this.apiKey = Objects.requireNonNull(apiKey); }
-    public List<MovieEvent> popularMovies(int pages) throws Exception {
+    /** Uma consulta Discover: todas as observações recebem o mesmo instante observado. */
+    public List<MovieEvent> popularMovies(int pages, Instant observedAt) throws Exception {
         List<MovieEvent> events = new ArrayList<>();
         for (int page = 1; page <= pages; page++) {
             String url = "https://api.themoviedb.org/3/discover/movie?api_key=" + URLEncoder.encode(apiKey, StandardCharsets.UTF_8)
@@ -34,10 +35,10 @@ public final class TmdbClient {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) throw new IllegalStateException("TMDB returned HTTP " + response.statusCode());
             JsonNode results = mapper.readTree(response.body()).path("results");
-            for (JsonNode movie : results) events.add(new MovieEvent(MovieEvent.TYPE, movie.path("id").asInt(),
+            for (JsonNode movie : results) events.add(MovieEvent.observation("TMDB", movie.path("id").asInt(),
                     movie.path("title").asText("Unknown"), movie.path("release_date").asText(""),
                     movie.path("vote_average").asDouble(), movie.path("vote_count").asInt(),
-                    movie.path("popularity").asDouble(), Instant.now(), genreNames(movie.path("genre_ids"))));
+                    movie.path("popularity").asDouble(), observedAt, genreNames(movie.path("genre_ids"))));
         }
         return events;
     }

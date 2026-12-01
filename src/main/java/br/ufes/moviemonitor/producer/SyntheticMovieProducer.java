@@ -6,31 +6,33 @@ import br.ufes.moviemonitor.config.KafkaSupport;
 import br.ufes.moviemonitor.model.MovieEvent;
 import org.apache.kafka.clients.producer.ProducerRecord;
 
-import java.time.Instant;
-
+/**
+ * Simulador: publica os cenários de SyntheticMovieGenerator em sim.movie-events, em ordem cronológica,
+ * e termina. O timestamp do registro Kafka é o instante observado (event-time). SIMULATOR_STEP_DELAY_MS
+ * controla apenas o ritmo real de publicação, não o event-time.
+ */
 public final class SyntheticMovieProducer {
     private SyntheticMovieProducer() {}
 
     public static void main(String[] args) throws Exception {
-        int interval = Config.SYNTHETIC_INTERVAL_MS;
-        if (interval < 1) throw new IllegalArgumentException("SYNTHETIC_INTERVAL_MS must be at least 1");
+        if (!Config.SIMULATION) throw new IllegalStateException("SyntheticMovieProducer only runs with MONITOR_MODE=sim");
+        int delay = Config.integer("SIMULATOR_STEP_DELAY_MS", 250);
+        if (delay < 0) throw new IllegalArgumentException("SIMULATOR_STEP_DELAY_MS must not be negative");
         var generator = new SyntheticMovieGenerator();
         var mapper = Json.mapper();
-        long tick = 0;
         try (var producer = KafkaSupport.producer()) {
-            System.out.println("Publishing " + generator.catalogSize() + " deterministic synthetic movie observations every " + interval
-                    + " ms to " + Config.MOVIE_TOPIC);
-            while (!Thread.currentThread().isInterrupted()) {
-                Instant timestamp = Instant.now();
-                for (MovieEvent event : generator.nextBatch(tick, timestamp)) {
-                    String value = mapper.writeValueAsString(event);
-                    producer.send(new ProducerRecord<>(Config.MOVIE_TOPIC, null, timestamp.toEpochMilli(),
-                            Integer.toString(event.movieId()), value)).get();
-                    System.out.printf("Published synthetic MOVIE_UPDATE: %s (id=%d)%n", event.title(), event.movieId());
+            System.out.printf("Simulating %d movies, %d steps of %s from %s to %s (delay %d ms per step)%n",
+                    generator.movieCount(), SyntheticMovieGenerator.STEPS, SyntheticMovieGenerator.STEP,
+                    SyntheticMovieGenerator.START, Config.MOVIE_TOPIC, delay);
+            for (int step = 0; step < SyntheticMovieGenerator.STEPS; step++) {
+                for (MovieEvent event : generator.batch(step)) {
+                    producer.send(new ProducerRecord<>(Config.MOVIE_TOPIC, null, event.timestamp().toEpochMilli(),
+                            Integer.toString(event.movieId()), mapper.writeValueAsString(event))).get();
                 }
-                tick++;
-                Thread.sleep(interval);
+                if (step % 48 == 0) System.out.println("Simulated event-time " + generator.batch(step).get(0).timestamp());
+                Thread.sleep(delay);
             }
+            System.out.println("Simulation finished; reset with scripts/reset-sim.sh to run it again.");
         }
     }
 }
