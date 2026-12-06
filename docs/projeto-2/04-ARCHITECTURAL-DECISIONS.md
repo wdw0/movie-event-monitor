@@ -33,3 +33,16 @@ Limiar não calibrado; variações líquidas não significam tendência contínu
 
 ## Registro de validação
 Claude deve registrar para cada desvio: decisão afetada, motivo, alternativa mínima, evidência de teste, impacto na apresentação. Mudanças de regra ou escopo exigem aprovação do grupo. Ajustes técnicos locais podem ser propostos com justificativa. Nenhuma topologia foi executada na fase de planejamento.
+
+## Decisões de persistência e retenção posteriores ao encerramento experimental (06/12/2026)
+
+Aprovadas pelo grupo depois do encerramento do experimento real (doc 09, §16). São decisões **operacionais**: não alteram regras de negócio, limiares, topologias nem o código Java, e **não fazem parte das condições** sob as quais o experimento foi executado (durante a coleta valiam a retenção de 7 dias e `offsets.retention.minutes` padrão). Detalhes, validação e evidências: doc 14, §2, §5 e §9.
+
+| ID | Decisão e contexto | Alternativa descartada | Justificativa e consequência |
+|---|---|---|---|
+| ADR-18 | Tópicos reais (`movie-events`, `movie-derived-events`) com `retention.ms=-1` e `retention.bytes=-1`; aplicado aos tópicos existentes e ao `topics-init` | Manter 7 dias e depender só de exportações | O histórico experimental é o produto do trabalho; o Kafka deixa de expirá-lo. Crescimento ~5,5 MB/dia nas 3 réplicas com coleta ativa. Exportações lógicas e backup de volumes continuam sendo a preservação primária |
+| ADR-19 | `offsets.retention.minutes=525600` (1 ano) nos brokers | Restaurar offsets manualmente após pausas; manter 7 dias | Evita reprocessamento e republicação ao retomar após pausas longas. Verificado: o prazo conta desde que o grupo fica vazio, inclusive com brokers desligados. Não protege pausas acima de ~1 ano, perda de volumes ou resets |
+| ADR-20 | Operação por `start`/`stop` em contêineres existentes; preservação por exportação lógica (JSONL + SHA-256) e backup de volumes com serviços parados | `up`/`down` rotineiros; cópia a quente de volumes | `up` pode recriar contêineres e `down -v` apaga tudo; só a cópia com serviços parados é consistente. Restauração completa testada em ambiente isolado |
+| ADR-21 | Retomadas após pausas longas exigem verificação prévia (offsets, identidade da aplicação, estado dos tópicos) e são tratadas como novo período de análise | Retomar automaticamente | Permanecem, por projeto: fechamento de janelas antigas e publicação tardia ao avançar o stream-time, S01 comparando observações distantes, expiração de estados internos. Sem garantia de continuidade, a retomada aguarda autorização |
+
+**Possibilidades futuras (não implementadas):** campanhas de monitoramento independentes (um `application.id` por campanha) e critérios explícitos de continuidade temporal (intervalo máximo entre observações na S01, marcação de lacunas de coleta).
