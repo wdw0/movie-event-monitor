@@ -67,6 +67,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
 
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Offsets confirmados de grupos vazios são mantidos por 1 ano (padrão: 7 dias), para permitir
+      # retomadas após pausas longas sem reprocessamento (decisão pós-experimento; ver docs/projeto-2/14).
+      KAFKA_OFFSETS_RETENTION_MINUTES: 525600
 
       KAFKA_NUM_PARTITIONS: 3
       # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
@@ -109,6 +112,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
 
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Offsets confirmados de grupos vazios são mantidos por 1 ano (padrão: 7 dias), para permitir
+      # retomadas após pausas longas sem reprocessamento (decisão pós-experimento; ver docs/projeto-2/14).
+      KAFKA_OFFSETS_RETENTION_MINUTES: 525600
 
       KAFKA_NUM_PARTITIONS: 3
       # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
@@ -151,6 +157,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
 
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Offsets confirmados de grupos vazios são mantidos por 1 ano (padrão: 7 dias), para permitir
+      # retomadas após pausas longas sem reprocessamento (decisão pós-experimento; ver docs/projeto-2/14).
+      KAFKA_OFFSETS_RETENTION_MINUTES: 525600
 
       KAFKA_NUM_PARTITIONS: 3
       # Tópicos só são criados explicitamente (topics-init e Kafka Streams), nunca por um consumidor esquecido.
@@ -176,8 +185,10 @@ services:
       - |
         set -e
         BS=broker1:19092,broker2:19092,broker3:19092
+        # Tópicos reais: histórico preservado sem expiração por tempo ou tamanho (decisão pós-experimento;
+        # ver docs/projeto-2/14). --if-not-exists não altera tópicos já existentes.
         for t in movie-events movie-derived-events; do
-          /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$BS --create --if-not-exists --topic $$t --partitions 3 --replication-factor 3
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server $$BS --create --if-not-exists --topic $$t --partitions 3 --replication-factor 3 --config retention.ms=-1 --config retention.bytes=-1
         done
         # O simulador usa event-time fixo no passado (jan/2026). Como a retenção do Kafka é calculada pelo
         # timestamp do registro, os tópicos simulados não expiram por tempo (retention.ms=-1).
@@ -218,13 +229,15 @@ services:
 
   # ---------- Ambiente real (docker compose --profile real up --build; requer TMDB_API_KEY no .env) ----------
 
-  # Sem TMDB_API_KEY o producer aborta; para após 5 tentativas.
+  # Sem TMDB_API_KEY o producer aborta (sem reinício automático).
   producer:
     <<: *app
     container_name: movie-producer
     command: ["br.ufes.moviemonitor.producer.MovieProducer"]
     environment: *real-env
-    restart: on-failure:5
+    # Sem reinício automático: a coleta real só começa por decisão explícita (um reinício do Docker
+    # chegou a religar o produtor parado manualmente; ver docs/projeto-2/14, §9.4).
+    restart: "no"
     profiles: ["real"]
 
   streams-real:
