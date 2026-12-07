@@ -1,7 +1,10 @@
 package br.ufes.moviemonitor.config;
 
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import java.util.Properties;
@@ -17,6 +20,13 @@ public final class KafkaSupport {
         Properties p = new Properties(); p.put("bootstrap.servers", Config.BOOTSTRAP); p.put("group.id", group);
         p.put("key.deserializer", StringDeserializer.class.getName()); p.put("value.deserializer", StringDeserializer.class.getName());
         p.put("auto.offset.reset", "earliest"); p.put("enable.auto.commit", "false");
+        // Protocolo de grupo do Kafka 4 (KIP-848): sem rebalanceamento que pare o grupo inteiro.
+        p.put("group.protocol", "consumer");
         return new KafkaConsumer<>(p);
+    }
+
+    public static void commitProcessed(KafkaConsumer<?, ?> consumer, ConsumerRecord<?, ?> record) {
+        TopicPartition partition = new TopicPartition(record.topic(), record.partition());
+        consumer.commitSync(java.util.Map.of(partition, new OffsetAndMetadata(record.offset() + 1)));
     }
 }

@@ -10,4 +10,12 @@ public final class Json {
         return new ObjectMapper().registerModule(new JavaTimeModule())
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
+
+    public static String write(Object value) {
+        try {
+            return mapper().writeValueAsString(value);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("Could not serialize " + value, e);
+        }
+    }
 }

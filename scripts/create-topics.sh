@@ -11,11 +11,9 @@ until $KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --list >/dev/null 2
   fi
   sleep 2
 done
-# shellcheck disable=SC2086
-$KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --create --if-not-exists --topic movie-events --partitions 3 --replication-factor 3
-# shellcheck disable=SC2086
-$KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --create --if-not-exists --topic movie-derived-events --partitions 3 --replication-factor 3
-# shellcheck disable=SC2086
-$KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --describe --topic movie-events
-# shellcheck disable=SC2086
-$KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --describe --topic movie-derived-events
+for topic in movie-events movie-derived-events sim.movie-events sim.movie-derived-events; do
+  # shellcheck disable=SC2086
+  $KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 3
+  # shellcheck disable=SC2086
+  $KAFKA_CLI --bootstrap-server "$CLI_BOOTSTRAP_SERVERS" --describe --topic "$topic"
+done

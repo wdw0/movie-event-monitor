@@ -10,6 +10,8 @@ RUN mvn -q -B package \
 # Estágio de execução: só JRE, classes compiladas e dependências.
 FROM eclipse-temurin:17-jre
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
+# Diretório do estado local do Kafka Streams (montado como volume nomeado no compose).
+RUN mkdir -p /app/state && chown app:app /app/state
 WORKDIR /app
 COPY --from=build /app/target/classes ./classes
 COPY --from=build /app/target/lib ./lib
